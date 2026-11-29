@@ -2294,12 +2294,19 @@ class CS2Player {
     let groundBelow = false;
     const groundMeshes = (this.mapBuilder && this.mapBuilder.groundMeshes) || (this.map && this.map.groundMeshes);
     if (groundMeshes && groundMeshes.length > 0) {
-      const rayOrigin = new THREE.Vector3(s.x, s.y + 4.0, s.z);
-      const raycaster = new THREE.Raycaster(rayOrigin, new THREE.Vector3(0, -1, 0), 0, 40);
+      const rayOrigin = new THREE.Vector3(s.x, s.y + 0.8, s.z);
+      const raycaster = new THREE.Raycaster(rayOrigin, new THREE.Vector3(0, -1, 0), 0, 2.0);
       const hits = raycaster.intersectObjects(groundMeshes, false);
       if (hits.length > 0) {
-        floorY = hits[0].point.y;
-        groundBelow = true;
+        let bestDist = 999;
+        for (let i = 0; i < hits.length; i++) {
+          const d = Math.abs(hits[i].point.y - s.y);
+          if (d < bestDist && d <= 0.60) {
+            bestDist = d;
+            floorY = hits[i].point.y;
+            groundBelow = true;
+          }
+        }
       }
     }
 
@@ -2310,9 +2317,9 @@ class CS2Player {
     this.__lastSpawnFloorY = floorY;
 
     if (targetTeam === 'CT') {
-      floorY = Math.max(-5.76, floorY);
+      if (floorY > -3.0 || floorY < -8.0) floorY = -5.76;
     } else {
-      floorY = Math.max(5.76, floorY);
+      if (floorY > 8.0 || floorY < 3.0) floorY = 5.76;
     }
     this.lastGroundY = floorY;
     this.isAlive = true;

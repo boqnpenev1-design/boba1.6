@@ -528,6 +528,12 @@ class CS2NetworkManager {
             const defaultY = nextRTeam === 'CT' ? -5.76 : 5.76;
             const defaultZ = nextRTeam === 'CT' ? -98.0 : 35.0;
             rp.mesh.position.set(defaultX, defaultY, defaultZ);
+            rp.buffer = [{
+              t: Date.now(),
+              pos: new THREE.Vector3(defaultX, defaultY, defaultZ),
+              yaw: nextRTeam === 'CT' ? Math.PI : 0,
+              pitch: 0
+            }];
           }
         });
         this.gm.updateHUD();
@@ -1027,39 +1033,46 @@ class CS2NetworkManager {
         rp.buffer = [latest];
       }
 
-      // 1. Precise Ground Contact every frame (measure lowest vertex delta, snap model foot to floor)
+      // 1. Precise Ground Contact every frame (snap model foot to authoritative floor)
       let groundY = (latest && latest.pos) ? latest.pos.y : rp.mesh.position.y;
       if (this.gm && this.gm.mapBuilder && this.gm.mapBuilder.groundMeshes && this.gm.mapBuilder.groundMeshes.length > 0) {
-        if (!this.floorRay) this.floorRay = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0), 0.05, 40.0);
+        if (!this.floorRay) this.floorRay = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0), 0.05, 2.0);
         const targetY = (latest && latest.pos) ? latest.pos.y : rp.mesh.position.y;
-        const probeY = Math.max(rp.mesh.position.y, targetY) + 4.0;
-        this.floorRay.ray.origin.set(rp.mesh.position.x, probeY, rp.mesh.position.z);
-        this.floorRay.far = 40.0;
+        // Cast ray strictly around player feet (+0.80m down to -1.20m) to prevent hitting high roofs, skybox or void
+        this.floorRay.ray.origin.set(rp.mesh.position.x, targetY + 0.80, rp.mesh.position.z);
+        this.floorRay.far = 2.0;
         const hits = this.floorRay.intersectObjects(this.gm.mapBuilder.groundMeshes, false);
         if (hits.length > 0) {
           let bestHit = null;
           let bestDist = 999;
           for (let i = 0; i < hits.length; i++) {
             const hy = hits[i].point.y;
-            if (hy <= targetY + 1.5) {
-              const d = Math.abs(hy - targetY);
-              if (d < bestDist) {
-                bestDist = d;
-                bestHit = hits[i];
-              }
+            const d = Math.abs(hy - targetY);
+            if (d < bestDist && d <= 0.60) {
+              bestDist = d;
+              bestHit = hits[i];
             }
           }
           if (bestHit) {
             groundY = bestHit.point.y;
           } else {
-            groundY = hits[0].point.y;
+            groundY = targetY;
           }
+        } else {
+          groundY = targetY;
         }
       }
       const lowestOffset = rp.mesh.measuredMetrics ? parseFloat(rp.mesh.measuredMetrics.lowestVertexY) : 0;
       const unadjustedFootY = rp.mesh.position.y + lowestOffset;
       rp.footDelta = Math.abs(unadjustedFootY - groundY);
       rp.mesh.position.y = groundY - lowestOffset;
+
+      // Absolute bounding clamp to prevent remote player models from ever flying into the sky or falling through world
+      const maxAllowedY = (rp.team === 'CT') ? 2.0 : 10.0;
+      const minAllowedY = (rp.team === 'CT') ? -8.0 : 3.0;
+      if (rp.mesh.position.y > maxAllowedY || rp.mesh.position.y < minAllowedY) {
+        rp.mesh.position.y = (rp.team === 'CT') ? -5.76 : 5.76;
+      }
 
       // Procedural bone articulation & Death handling
       const moveSpeed = Math.hypot(rp.mesh.position.x - prevX, rp.mesh.position.z - prevZ);

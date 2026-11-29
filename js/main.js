@@ -925,6 +925,15 @@ window.addEventListener('keydown', (e) => {
     }
   }
 
+  // 'O' in ?debug=1 skips to Round 12 (T: 11 - 0 CT) on Terrorist side
+  const isDebugUrl = (new URLSearchParams(window.location.search).get('debug') === '1');
+  if (isDebugUrl && e.code === 'KeyO') {
+    e.preventDefault();
+    if (window.skipToHalftime) {
+      window.skipToHalftime(e.shiftKey);
+    }
+  }
+
   // Tab opens Scoreboard
   if (e.code === 'Tab') {
     e.preventDefault();
@@ -1603,3 +1612,77 @@ TX:            ${txStr}`;
   setInterval(update, 100);
 }
 });
+
+// Debug Halftime Skip Command (?debug=1 mode)
+window.skipToHalftime = function(instantHalftime = false) {
+  const gm = window.csGameManager || window.game;
+  if (!gm) return;
+
+  // 1. Ensure local player is Terrorist
+  if (gm.player && gm.player.team !== 'T') {
+    if (gm.chooseTeam) gm.chooseTeam('T');
+    else if (gm.setAuthoritativeTeam) gm.setAuthoritativeTeam('T', true);
+  }
+
+  if (instantHalftime) {
+    if (gm.net && gm.net.isConnected) {
+      gm.net.send({ type: 'debug_trigger_halftime' });
+    }
+    if (gm.net && gm.net.handleServerPacket) {
+      gm.net.handleServerPacket({
+        type: 'halftime_swap',
+        ctScore: 0,
+        tScore: 12,
+        round: 13,
+        message: 'HALFTIME - SWITCHING SIDES'
+      });
+    }
+    if (window.showCS2Toast) window.showCS2Toast('DEBUG: Instant 12-0 Halftime Triggered! Sides Swapped.', 'success');
+    return;
+  }
+
+  // 2. Set score to T 11 - 0 CT (Round 12)
+  if (gm.score) {
+    gm.score.T = 11;
+    gm.score.CT = 0;
+  }
+  gm.ctScore = 0;
+  gm.tScore = 11;
+  gm.currentRound = 12;
+  if (gm.hudEls && gm.hudEls.ctScore) gm.hudEls.ctScore.innerText = '0';
+  if (gm.hudEls && gm.hudEls.tScore) gm.hudEls.tScore.innerText = '11';
+  gm.updateHUD();
+
+  if (gm.net && gm.net.isConnected) {
+    gm.net.send({
+      type: 'debug_skip_to_halftime',
+      tScore: 11,
+      ctScore: 0,
+      round: 12,
+      team: 'T'
+    });
+  }
+
+  if (window.showCS2Toast) {
+    window.showCS2Toast('DEBUG: Skipped to Round 12 (T: 11 - 0 CT). Win 1 round to reach Halftime (12-0)!', 'success');
+  } else {
+    console.log('[DEBUG] Skipped to Round 12 (T: 11 - 0 CT). Win 1 round to reach Halftime (12-0)!');
+  }
+};
+
+if (new URLSearchParams(window.location.search).get('debug') === '1') {
+  const mountDebugPill = () => {
+    if (document.getElementById('debug-halftime-pill')) return;
+    const pill = document.createElement('div');
+    pill.id = 'debug-halftime-pill';
+    pill.innerHTML = `⚙️ [DEBUG] Press 'O' to skip to 11-0 (T Side, Round 12) | Click to Skip`;
+    pill.style.cssText = 'position:fixed;bottom:12px;left:12px;background:rgba(0,0,0,0.85);color:#ffaa33;border:1px solid #ffaa33;padding:6px 12px;border-radius:4px;font-family:Rajdhani,sans-serif;font-size:14px;font-weight:bold;z-index:999999;cursor:pointer;user-select:none;box-shadow:0 0 10px rgba(255,170,51,0.3);';
+    pill.onclick = () => window.skipToHalftime(false);
+    document.body.appendChild(pill);
+  };
+  if (document.readyState === 'loading') {
+    window.addEventListener('DOMContentLoaded', mountDebugPill);
+  } else {
+    mountDebugPill();
+  }
+}
